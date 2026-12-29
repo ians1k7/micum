@@ -206,7 +206,7 @@ lienzo.style.cssText="display:block;width:100%;max-width:400px;margin:20px auto 
 document.querySelector("main").appendChild(lienzo);
 const pincel=lienzo.getContext("2d"),datos=new Uint8Array(32);
 function dibujarBarras(){
-  if(!enlazado&&audio&&audio.state==="running"&&location.protocol.startsWith("http")&&!rep.paused&&!rep.error){const fuente=audio.createMediaElementSource(rep);fuente.connect(salida());bajos=audio.createAnalyser();bajos.fftSize=1024;bajos.smoothingTimeConstant=.3;fuente.connect(bajos);enlazado=true}
+  if(!enlazado&&audio&&audio.state==="running"&&location.protocol.startsWith("http")&&!rep.paused&&!rep.error){const fuente=audio.createMediaElementSource(rep);fuente.connect(salida());const f1=audio.createBiquadFilter(),f2=audio.createBiquadFilter();f1.type=f2.type="lowpass";f1.frequency.value=f2.frequency.value=110;bajos=audio.createAnalyser();bajos.fftSize=1024;fuente.connect(f1).connect(f2).connect(bajos);enlazado=true}
   datos.fill(0);
   if(analizador)analizador.getByteFrequencyData(datos);
   // Si el navegador no deja leer el audio (archivo abierto en local), las barras se animan solas
@@ -259,25 +259,28 @@ $("start").onclick=()=>{
   addEventListener("pointermove",ev=>{if(ev.pointerType==="mouse")soltar(ev.clientX,ev.clientY)});
   addEventListener("touchmove",ev=>soltar(ev.touches[0].clientX,ev.touches[0].clientY),{passive:true});
 }
-// El fondo late con el bajo de la canción
-const cielo=document.createElement("div"),brillo=document.createElement("div");
-cielo.style.cssText="position:fixed;inset:0;pointer-events:none;will-change:transform";
-brillo.style.cssText="position:absolute;inset:0;opacity:0;background:radial-gradient(circle at 50% 100%,#7c6cf0,transparent 70%)";
-cielo.append(brillo,...document.querySelectorAll("body>.f"));
-document.body.prepend(cielo);
-let bajos,promedio=0,golpe=0,maximo=0;
-const graves=new Uint8Array(512),quieto=matchMedia("(prefers-reduced-motion:reduce)").matches;
+// Estrellas y globos siguen el bombo (un filtro deja fuera la voz)
+let bajos,promedio=0,golpe=0,golpes=0,ultimoGolpe=0;
+const onda=new Float32Array(1024),quieto=matchMedia("(prefers-reduced-motion:reduce)").matches;
+const estrellas=[...document.querySelectorAll(".estrella")],globos=[...document.querySelectorAll(".globo svg path:first-child")];
+const TONOS=["#7c6cf0","#6fa8ff","#4ee6a8","#ffd23f","#ff9a2e","#ef4a4a","#4cc9d8","#a3e635","#f4f7ff"];
 function latir(){
   requestAnimationFrame(latir);
   if(!bajos||quieto)return;
-  bajos.getByteFrequencyData(graves);
-  const nivel=rep.paused||mudo?0:(graves[1]+graves[2]+graves[3])/765;
-  // Golpe: el bajo sube por encima de su promedio reciente
-  golpe=Math.max(golpe*.85,Math.min(1,Math.max(0,nivel-promedio)*6));
-  promedio+=(nivel-promedio)*.08;
-  maximo=Math.max(maximo,golpe);
-  cielo.style.transform=`scale(${1+golpe*.07})`;
-  brillo.style.opacity=golpe*.35;
+  bajos.getFloatTimeDomainData(onda);
+  let suma=0;for(const v of onda)suma+=v*v;
+  const nivel=rep.paused||mudo?0:Math.sqrt(suma/onda.length),ahora=performance.now();
+  if(nivel>.03&&nivel>promedio*1.35&&ahora-ultimoGolpe>220){
+    ultimoGolpe=ahora;golpe=1;golpes++;
+    globos.forEach((g,i)=>g.setAttribute("fill",TONOS[(golpes+i)%TONOS.length]));
+  }
+  promedio+=(nivel-promedio)*.06;
+  golpe*=.88;
+  estrellas.forEach((e,i)=>{
+    e.style.scale=1+golpe*1.6;
+    e.style.translate=`${Math.cos(i*2.4)*golpe*14}px ${Math.sin(i*2.4)*golpe*14}px`;
+    e.style.boxShadow=golpe>.05?`0 0 ${golpe*14}px ${golpe*4}px #9fd8ff`:"none";
+  });
 }
 latir();
 tick();setInterval(tick,1000);
